@@ -1,23 +1,23 @@
 # FitCore
 
-FitCore is a full-stack gym management app and a multi-tenant portfolio project. Each account belongs to one gym. Owners manage their gym's people and catalogs, while members manage memberships, book trainers, and track their fitness.
+FitCore is a multi-tenant gym management app. Gym owners can set up a workspace, invite their team, and manage day-to-day operations. Members can manage memberships, book trainer sessions, check in, and track their workouts, meals, and progress.
 
-[Run the portfolio preview](#run-the-portfolio-preview) · [Verify the full stack](#verify-the-full-stack) · [Release status](#release-status)
+[Try the local preview](#try-the-portfolio-preview) · [Explore the architecture](#architecture) · [Run the tests](#verification)
 
-![FitCore portfolio preview showing Atlas Strength's team, active membership, upcoming booking, and exercise catalog](docs/portfolio-preview.webp)
+## What you can do
 
-## What FitCore does
-
-| For | Workflows |
+| Workflow | What FitCore supports |
 | --- | --- |
-| Gym owners and admins | Review gym dashboards, manage members and trainers, and maintain gym-specific exercise, workout, and nutrition catalogs. Owners can set up their gym and invite members or trainers. |
-| Members | View and renew memberships, book trainer sessions, check in and out, log workouts and meals, and track progress over time. |
+| Set up a gym | Register an owner, verify their email, and invite members and trainers into that gym. |
+| Manage gym operations | Manage members, trainer profiles, membership plans, and exercise, workout, and nutrition catalogs. Owners and admins see attendance and other gym metrics in their dashboard. |
+| Train as a member | Renew or upgrade a membership, book trainer sessions, log attendance, follow workout and nutrition plans, and track fitness progress. |
+| Recover an account | Reset credentials using an expiring email challenge. Password changes revoke existing sessions. |
 
-## Run the portfolio preview
+## Try the portfolio preview
 
-The read-only preview uses fictional data for **Atlas Strength** and **Harbor Movement**. Use the gym selector to explore each gym's people, membership, booking, and exercise catalog. It runs entirely in the browser.
+Use the gym selector to switch between **Atlas Strength** and **Harbor Movement**. Each workspace shows a fictional owner, trainer, member, membership, booking, and exercise. The preview runs entirely in the browser with bundled demo data.
 
-From the repository root with **Node.js 22** and npm:
+Clone this repository. From its root, run these commands with **Node.js 22** and npm.
 
 ```bash
 npm ci --prefix gym-frontend
@@ -28,37 +28,45 @@ npm ci --prefix gym-frontend
 )
 ```
 
-Open [http://127.0.0.1:4180](http://127.0.0.1:4180). The static build is written to `output/portfolio/site/`. Press **Ctrl+C** to stop the preview server.
+Open [the local preview](http://127.0.0.1:4180). The static bundle is written to `output/portfolio/site/`. Press **Ctrl+C** to stop the preview.
 
 ## Architecture
 
-```text
-React browser app → Node.js gateway at /api → Spring Boot API → PostgreSQL
+```mermaid
+flowchart LR
+    Browser["React app"] -->|"Same-origin /api"| Gateway["Node.js gateway"]
+    Gateway -->|"HTTPS"| API["Spring Boot API"]
+    API --> Database[("PostgreSQL")]
 ```
 
-- **Frontend** uses React 19, Vite 8, and Tailwind CSS 4. The Node.js gateway serves the app and keeps browser API requests on the same origin in cookie mode.
-- **Backend** uses Java 17, Spring Boot, Spring Security, and Spring Data JPA. The API derives the gym from the authenticated account, enforces gym-scoped authorization, and computes dashboard totals on the server.
-- **Data** lives in shared PostgreSQL with Flyway migrations and database constraints on same-gym relationships.
-- **Account security** uses Secure, HttpOnly cookies and CSRF protection in cookie mode. The local verification harness exercises email verification, invitations, and password recovery using synthetic delivery.
+- **Tenant isolation.** Each account belongs to one gym. The API derives the gym from the authenticated account and scopes data access, role checks, and dashboard totals to that gym. Database constraints enforce same-gym relationships across records such as memberships and bookings.
+- **Browser sessions.** In cookie mode, the same-origin gateway uses Secure, HttpOnly cookies. The backend validates CSRF and checks current account status and permissions on protected requests.
+- **Account emails.** Verification, invitation, and reset challenges are time-limited and single-use. A transactional outbox records delivery requests alongside the relevant account changes. Local verification uses synthetic email delivery.
 
-| Path | Contents |
+| Directory | What lives there |
 | --- | --- |
-| [gym-frontend/](gym-frontend/) | React app, Node.js gateway, and static preview |
-| [gym-backend/](gym-backend/) | Spring Boot API, Flyway migrations, and integration tests |
-| [scripts/](scripts/) | Release verifier and test report checks |
+| [gym-frontend/](gym-frontend/) | React 19, Vite 8, Tailwind CSS 4, the Node.js gateway, and the portfolio preview |
+| [gym-backend/](gym-backend/) | Java 17, Spring Boot, Spring Security, Spring Data JPA, and Flyway migrations |
+| [scripts/](scripts/) | Release verification and test report checks |
 | [deploy/portfolio/](deploy/portfolio/) | Caddy and Docker Compose configuration for the static preview |
 
-## Verify the full stack
+## Verification
 
-Use JDK 17, Node.js 22, npm, Python 3, OpenSSL, and a running Docker engine. Install the pinned Playwright CLI and Chrome, Firefox, and WebKit as shown in the [GitHub Actions workflow](.github/workflows/verify.yml).
+Run these checks from the repository root after installing the frontend dependencies.
 
 ```bash
-npm ci --prefix gym-frontend
+node --test gym-frontend/scripts/*.test.mjs
+npm --prefix gym-frontend run lint
+```
+
+The full suite also requires JDK 17, Python 3, OpenSSL, Docker, and Playwright CLI with Chrome, Firefox, and WebKit. The CI workflow records the version and browser installation commands. [GitHub Actions workflow](.github/workflows/verify.yml)
+
+```bash
 ./scripts/verify-release.sh
 ```
 
-The verifier creates and cleans up its own disposable PostgreSQL databases and local application processes. It checks migrations and recovery, cross-gym access, cookie sessions, onboarding, gym workflows, lint, and builds. Use this harness for full-stack testing with synthetic data. Browser and release reports are written under `output/`.
+The verifier starts and cleans up its own disposable PostgreSQL databases and local servers. It exercises migrations, backup and restore, Gym A and Gym B isolation, cookie sessions, onboarding, and member workflows. Reports are written to `output/`.
 
-## Release status
+## Deployment status
 
-The AWS Lightsail static preview is prepared for owner-approved deployment. Full-stack startup is currently restricted to disposable environments. See the [portfolio deployment plan](docs/aws-portfolio-deployment.md) and [release checklist](docs/multi-tenant-release-checklist.md).
+The AWS Lightsail static preview is prepared for owner-approved deployment. The full-stack startup guard permits only disposable database environments. [AWS portfolio deployment plan](docs/aws-portfolio-deployment.md) · [Release checklist](docs/multi-tenant-release-checklist.md)
