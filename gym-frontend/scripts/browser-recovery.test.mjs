@@ -47,8 +47,25 @@ for(const old of [JSON.stringify({kind:'LOGIN',revision:'1'}),marker({kind:'BOOT
 test('recovery checks context again after me and retains marker if raw family changes',async()=>{
  let reads=0;const f=fixture(async url=>url.endsWith('/me')?response(user):response(next(++reads>1?{familyId:'8b7cbd5c-1059-41d8-9494-37b1bc457b02'}:{})));hold(f);await assert.rejects(f.session.browserRecovery(),uncertain);assert.equal(f.env.storage.getItem(MARKER),marker());
 });
-test('recovery never clears a newer local marker even if old me resolves successfully',async()=>{
- let release;const f=fixture(async url=>url.endsWith('/me')?new Promise(resolve=>{release=()=>resolve(response(user));}):response(next()));hold(f);const recovering=f.session.browserRecovery();while(!release)await new Promise(r=>setImmediate(r));f.env.storage.setItem(MARKER,marker({revision:'2'}));f.env.storage.setItem(REVISION,'2');release();await assert.rejects(recovering,uncertain);assert.equal(f.env.storage.getItem(MARKER),marker({revision:'2'}));
+test('recovery never clears a newer local marker even if old me resolves successfully', async () => {
+  const backing = storage();
+  const newer = marker({ revision: '2' });
+  const calls = [];
+  const f = fixture(async url => {
+    calls.push(url);
+    if (url === '/api/browser/csrf') return response(next());
+    assert.equal(url, '/api/auth/me');
+    // The other tab takes ownership after the request starts, before its reply.
+    backing.setItem(MARKER, newer);
+    backing.setItem(REVISION, '2');
+    return response(user);
+  }, { storage: backing });
+  hold(f);
+
+  await assert.rejects(f.session.browserRecovery(), uncertain);
+  assert.deepEqual(calls, ['/api/browser/csrf', '/api/auth/me']);
+  assert.equal(backing.getItem(MARKER), newer);
+  assert.equal(backing.getItem(REVISION), '2');
 });
 test('timed out response cannot ACK, install identity or remove its bound marker later',async()=>{
  let release;const calls=[];const f=fixture(async url=>{calls.push(url);if(url.endsWith('/csrf'))return response(proof());return new Promise(resolve=>{release=()=>resolve(response(next({transitionState:'PENDING',pendingKind:'LOGIN',authenticated:false})));});},{timeoutMs:3});await assert.rejects(f.session.browserLogin('a','pw'),uncertain);const own=f.env.storage.getItem(MARKER);release();await new Promise(r=>setImmediate(r));assert.equal(f.env.storage.getItem(MARKER),own);assert.deepEqual(calls,['/api/browser/csrf','/api/browser/login']);
